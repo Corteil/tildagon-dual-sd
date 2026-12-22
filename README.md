@@ -92,4 +92,16 @@ it writes, reads back and removes files in `_dualsd_test` on the first mounted c
 
 Badge results (dev badge, port 1, 256 MB card in slot 2, 2026-12-22): fast mode and SPI
 both PASS, 5 files 100 B to 300 KB checked by sha256, also after Remove + Mount. 300 KB
-write/read: SD 1-bit 0.98 s / 1.14 s, SPI 1.28 s / 1.55 s. Two cards: not tested yet.
+write/read: SD 1-bit 0.98 s / 1.14 s, SPI 1.28 s / 1.55 s.
+
+Two cards (16 GB SanDisk in slot 1 read-only, spare in slot 2), 2026-12-22:
+- first file test (cards mounted by hot insert, before the LS5 read-back): FAIL, one wrong
+  card 1 read and card 2's FAT damaged; card 1 checked afterwards on a PC (fsck, all 235
+  files byte-equal): unharmed.
+- after the LS5 read-back + switch order change: raw block test (400 mixed ops, 1-32
+  blocks, card 2 writes) PASS twice, 0 LS5 retries; file test PASS 3 times.
+- the cause of the first failure is not proven; hot insert with both cards is still to be
+  tested again.
+
+Badge tests: `write_test.py` (one card), `raw_test.py` (block level, card 1 read only),
+`two_card_test.py` (files; card 1 remounted read-only, `FORMAT2` formats card 2).

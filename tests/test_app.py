@@ -29,6 +29,7 @@ class Bus:
         self.errors = []
         self.spi_owner = None
         self.mmc_slots = set()
+        self.drop_ls5 = 0
 
     def cs_low(self):
         # which cards are selected while the driver drives HS1 low for a command
@@ -91,9 +92,14 @@ class EPin:
                 return 0 if BUS.slots[1] else 1
             if self.name.endswith("LS_D"):
                 return 0 if BUS.slots[2] else 1
+            if self.name.endswith("LS_E"):
+                return BUS.cs2
             return self.val
         self.val = v
         if self.name.endswith("LS_E"):
+            if BUS.drop_ls5:  # an I2C write that silently didn't happen
+                BUS.drop_ls5 -= 1
+                return
             BUS.cs2 = v
 
 
@@ -403,7 +409,19 @@ BUS.slots[1].mode = "SPI"
 tick(a)
 check("card stuck in SPI after a reset: mounted in SPI", a.mode == "SPI" and a.mounts == {1: "/sdcard_1"} and not BUS.mmc_slots)
 
-# 13: labels
+# 13: LS5 write lost: read back and retried, no wrong data
+a = fresh(HWCard(8 * GB), HWCard(16 * GB))
+tick(a)
+d1, d2 = VFS.mounts["/sdcard_1"], VFS.mounts["/sdcard_2"]
+ok = True
+for i in range(20):
+    BUS.drop_ls5 = 1
+    rw(d2, 300 + i, b"D")
+    BUS.drop_ls5 = 1
+    ok &= rd(d1, 300 + i) == bytes(512) and rd(d2, 300 + i) == b"D" * 512
+check("lost LS5 writes retried, data right", ok and not BUS.errors and a.retries > 0 and 300 not in BUS.slots[1].data)
+
+# 14: labels
 a = fresh(HWCard(8 * GB))
 tick(a)
 check("labels", a.labels()[:3] == ["Card 1: Remove", "Card 2: empty", "Format card 1"])

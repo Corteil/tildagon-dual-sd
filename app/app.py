@@ -67,6 +67,7 @@ class DualSDApp(app.App):
         c.ls_pin[4].value(1)
         self.sd = self.sd_slot = self.cur = None
         self.dirty = False
+        self.retries = 0  # LS5 writes that had to be repeated
         self.mode = ""
         self.cards = {}  # slot -> Card or SDCard, while started
         self.mounts = {}  # slot -> mount path
@@ -87,12 +88,20 @@ class DualSDApp(app.App):
 
     def cs(self, n):
         # select slot n (0 = none); HS1 as an input lets its pull-up hold card 1 off
+        # Card 1 off first, then LS5, read back (an expander write can fail without an
+        # error, which left card 2 listening to card 1's commands), then card 1 on.
         c = self.config
+        c.pin[0].init(Pin.IN, Pin.PULL_UP)
+        want = 0 if n == 2 else 1
+        for _ in range(5):
+            c.ls_pin[4].value(want)
+            if c.ls_pin[4].value() == want:
+                break
+            self.retries += 1
+        else:
+            raise OSError("card 2 CS stuck")
         if n == 1:
             c.pin[0].init(Pin.OUT, value=1)
-        else:
-            c.pin[0].init(Pin.IN, Pin.PULL_UP)
-        c.ls_pin[4].value(0 if n == 2 else 1)
 
     def settle(self):
         # a read waits until the card has finished a write; switching before then hung it
