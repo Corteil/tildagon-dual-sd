@@ -43,6 +43,12 @@ It works like Nathan's SD hexpansion driver: same menu style, settings and app f
   mounted stay mounted.
 - An old SD card (2 GB or smaller, "SDSC") addresses blocks differently from SDHC/SDXC
   cards. Next to a bigger card it is left unmounted, with a message. On its own it works.
+- Next to an SD hexpansion (Nathan's board, Corteil/sdhexpansion with the same change) both
+  can run in SD 1-bit mode: they share a record of the two SD/MMC slots
+  (`sys.modules['_sdmmc']`). Closing any SD/MMC card object stops the whole SD/MMC host in
+  this firmware, so a released one is kept open until the last board lets go. Tested
+  2026-12-22: slots 0 and 1, interleaved reads and writes, Remove + Mount on each board
+  while the other is read: PASS.
 - SPI mode needs SPI2. While the HDMI mirror is attached, only fast mode (one card) works.
 - Apps on the second card are in a folder that is also called `sdcard_apps`. The first card's
   folder comes first on the import path, so apps on the second card may not start from the
