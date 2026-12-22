@@ -161,9 +161,15 @@ class DualSDApp(app.App):
             self.sd_slot = self.free_slot()
             self.sd = SDCard(slot=self.sd_slot, width=1, sck=c.pin[2], cmd=c.pin[1],
                              data=(c.pin[3],), freq=SD_FREQ)
-            self.cards[n] = self.sd
-            self.mode = "SD 1-bit"
-        else:
+            try:
+                self.sd.info()  # a card still in SPI mode (badge reset, no power cut) fails here
+                self.cards[n] = self.sd
+                self.mode = "SD 1-bit"
+            except Exception:
+                self.sd.deinit()
+                self.sd = self.sd_slot = None
+                self.spi[n] = True
+        if not self.cards:
             self.start_spi(here)
         for n in keep:
             if n in self.cards:

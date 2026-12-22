@@ -37,6 +37,8 @@ It works like Nathan's SD hexpansion driver: same menu style, settings and app f
   SPI mode until it is taken out. So after using two cards, the remaining card goes back to
   fast mode only after you take it out and put it back. A card that stops answering also has
   to be taken out and put back.
+- A badge reset doesn't cut the cards' power either. If fast mode can't start a card
+  because it is still in SPI mode, the driver uses SPI for it instead.
 - When the second card goes in, the driver restarts the bus in SPI mode. Cards that were
   mounted stay mounted.
 - An old SD card (2 GB or smaller, "SDSC") addresses blocks differently from SDHC/SDXC
@@ -85,4 +87,9 @@ python3 tests/test_app.py
 ```
 
 The test runs the app on the host against fake badge modules and a fake two-card bus that
-copies the traps above.
+copies the traps above. `tests/badge/write_test.py` runs on the badge (`badge dev run`):
+it writes, reads back and removes files in `_dualsd_test` on the first mounted card.
+
+Badge results (dev badge, port 1, 256 MB card in slot 2, 2026-12-22): fast mode and SPI
+both PASS, 5 files 100 B to 300 KB checked by sha256, also after Remove + Mount. 300 KB
+write/read: SD 1-bit 0.98 s / 1.14 s, SPI 1.28 s / 1.55 s. Two cards: not tested yet.

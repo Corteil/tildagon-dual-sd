@@ -18,7 +18,7 @@ WANT=$(sha256sum "$MPY" | cut -d' ' -f1)
 SIZE=$(stat -c %s "$MPY")
 
 mkdir -p "$BK"
-FILES=$(mp exec "import os; print(' '.join(os.listdir('$D')))" | tail -1)
+FILES=$(mp exec "import os; print(' '.join(os.listdir('$D')))" | tail -1 | tr -d '\r')
 for f in $FILES; do mp cp ":$D/$f" "$BK/$f" >/dev/null; done
 echo "backup of $D ($FILES) in $BK"
 
@@ -38,7 +38,7 @@ for f in os.listdir('$D'):
 if mp cp "$MPY" ":$D/app.mpy" >/dev/null &&
    GOT=$(mp exec "
 import hashlib, binascii
-print(binascii.hexlify(hashlib.sha256(open('$D/app.mpy','rb').read()).digest()).decode())" | tail -1) &&
+print(binascii.hexlify(hashlib.sha256(open('$D/app.mpy','rb').read()).digest()).decode())" | tail -1 | tr -d '\r') &&
    [ "$GOT" = "$WANT" ]; then
     echo "installed $D/app.mpy ($SIZE B, sha256 $WANT)"
 else

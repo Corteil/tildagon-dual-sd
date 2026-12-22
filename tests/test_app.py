@@ -397,7 +397,13 @@ a = fresh(HWCard(GB), HWCard(16 * GB))
 tick(a)
 check("2 GB + 16 GB: only the big one mounted, message", a.mounts == {2: "/sdcard_2"} and "old 2 GB" in (a.msg or ""))
 
-# 12: labels
+# 12: badge reset with a card still in SPI mode: fast mode falls back to SPI
+a = fresh(HWCard(8 * GB))
+BUS.slots[1].mode = "SPI"
+tick(a)
+check("card stuck in SPI after a reset: mounted in SPI", a.mode == "SPI" and a.mounts == {1: "/sdcard_1"} and not BUS.mmc_slots)
+
+# 13: labels
 a = fresh(HWCard(8 * GB))
 tick(a)
 check("labels", a.labels()[:3] == ["Card 1: Remove", "Card 2: empty", "Format card 1"])
