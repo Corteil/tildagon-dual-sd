@@ -1,0 +1,407 @@
+"""Host test for app/app.py with fake badge modules and a fake two-card SPI bus.
+
+The fake bus copies what was seen on the real board (2026-11-30):
+- the first read after switching cards returns wrong data (old card still on MISO);
+- a command to the other card while one is still busy after a write hangs it;
+- both CS lines low at once (outside the CMD0 wake) is an error;
+- the driver bound-checks block numbers against the last card it set up;
+- a card that has been in SPI mode can't go to SD mode until it is taken out.
+Run: python3 tests/test_app.py
+"""
+import asyncio
+import os
+import sys
+import types
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(HERE, "..", "app", "app.py")
+
+
+class Bus:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.slots = {1: None, 2: None}  # slot -> HWCard
+        self.hs1_mode, self.hs1_val, self.cs2 = "in", 1, 1
+        self.last_card = None
+        self.switch_dirty = False
+        self.errors = []
+        self.spi_owner = None
+        self.mmc_slots = set()
+
+    def cs_low(self):
+        # which cards are selected while the driver drives HS1 low for a command
+        out = []
+        if self.hs1_mode == "out":
+            out.append(1)
+        if self.cs2 == 0:
+            out.append(2)
+        return [n for n in out if self.slots[n]]
+
+
+BUS = Bus()
+
+
+class HWCard:
+    def __init__(self, blocks, fresh=True):
+        self.blocks = blocks
+        self.data = {}
+        self.mode = None  # None (fresh), "SD" or "SPI"
+        self.busy = False
+        self.hung = False
+
+
+class Pin:
+    IN, OUT, PULL_UP = "in", "out", "pu"
+
+    def __init__(self, gpio):
+        self.gpio = gpio
+        self.mode, self.val = "in", 1
+
+    def init(self, mode=None, pull=None, value=None):
+        self.mode = mode
+        if value is not None:
+            self.val = value
+        if self.gpio == 39:
+            BUS.hs1_mode = mode
+            if value is not None:
+                BUS.hs1_val = value
+
+    def value(self, v=None):
+        if v is None:
+            return self.val
+        self.val = v
+        if self.gpio == 39:
+            BUS.hs1_val = v
+
+
+class EPin:
+    IN, OUT = "in", "out"
+
+    def __init__(self, name):
+        self.name, self.mode, self.val = name, "in", 1
+
+    def init(self, mode):
+        self.mode = mode
+
+    def value(self, v=None):
+        if v is None:
+            if self.name.endswith("LS_A"):
+                return 0 if BUS.slots[1] else 1
+            if self.name.endswith("LS_D"):
+                return 0 if BUS.slots[2] else 1
+            return self.val
+        self.val = v
+        if self.name.endswith("LS_E"):
+            BUS.cs2 = v
+
+
+class SDCard:
+    def __init__(self, slot, width=1, sck=None, mosi=None, miso=None, cs=None, cmd=None, data=None, freq=None):
+        self.slot = slot
+        if slot == 3:
+            if BUS.spi_owner:
+                raise OSError(-259, "ESP_ERR_INVALID_STATE")
+            BUS.spi_owner = self
+            cs.init(Pin.OUT, value=1)  # the IDF driver claims its CS pin
+        else:
+            assert slot not in BUS.mmc_slots
+            BUS.mmc_slots.add(slot)
+        self.card = None  # in SD mode: the one card; in SPI: the last card set up
+        self.ok = True
+
+    def _target(self, init=False):
+        if self.slot != 3:
+            cards = [c for c in BUS.slots.values() if c]
+            assert len(cards) == 1, "SD mode with two cards"
+            return cards[0]
+        sel = BUS.cs_low()
+        if len(sel) != 1:
+            BUS.errors.append("selected %s" % sel)
+            raise OSError(5)
+        n = sel[0]
+        card = BUS.slots[n]
+        other = BUS.slots[3 - n]
+        if other and other.busy:
+            other.hung = True
+            BUS.errors.append("card %d still busy when card %d used" % (3 - n, n))
+            raise OSError(5)
+        if card.hung:
+            raise OSError(116)
+        if BUS.last_card is not n:
+            BUS.switch_dirty = True
+        BUS.last_card = n
+        return card
+
+    def info(self):
+        card = self._target()
+        if self.slot == 3:
+            if card.mode == "SD" and False:
+                pass
+            card.mode = "SPI"
+        else:
+            if card.mode == "SPI":
+                raise OSError(116, "card stuck in SPI mode")
+            card.mode = "SD"
+        self.card = card
+        BUS.switch_dirty = False
+        return (card.blocks * 512, 512)
+
+    def readblocks(self, b, buf):
+        if self.card is None:  # the real driver sets the card up on first use
+            self.info()
+        card = self._target()
+        if b + len(buf) // 512 > self.card.blocks:
+            raise OSError(22, "out of range for the last card set up")
+        card.busy = False
+        wrong = BUS.switch_dirty
+        BUS.switch_dirty = False
+        for i in range(len(buf) // 512):
+            blk = card.data.get(b + i, bytes(512))
+            if wrong:
+                blk = b"\xee" * 512
+            buf[i * 512:(i + 1) * 512] = blk
+
+    def writeblocks(self, b, buf):
+        card = self._target()
+        if BUS.switch_dirty:
+            BUS.errors.append("write straight after a switch")
+        for i in range(len(buf) // 512):
+            card.data[b + i] = bytes(buf[i * 512:(i + 1) * 512])
+        card.busy = True
+
+    def deinit(self):
+        if self.slot == 3:
+            BUS.spi_owner = None
+        else:
+            BUS.mmc_slots.discard(self.slot)
+
+
+def install_fakes():
+    m = types.ModuleType("machine")
+    m.Pin, m.SDCard = Pin, SDCard
+    sys.modules["machine"] = m
+
+    st = types.ModuleType("settings")
+    st.store = {}
+    st.get = lambda k, d=None: st.store.get(k, d)
+    st.set = lambda k, v: st.store.__setitem__(k, v)
+    st.save = lambda: None
+    sys.modules["settings"] = st
+
+    v = types.ModuleType("vfs")
+    v.mounts = {}
+
+    def mount(dev, path):
+        assert path not in v.mounts
+        b = bytearray(512)
+        dev.readblocks(0, b)
+        assert bytes(b) != b"\xee" * 512, "mount read wrong data"
+        v.mounts[path] = dev
+
+    def umount(path):
+        dev = v.mounts.pop(path)
+        if hasattr(dev, "ioctl"):
+            dev.ioctl(3, 0)
+
+    class VfsFat:
+        @staticmethod
+        def mkfs(dev):
+            dev.writeblocks(0, bytearray(b"\x55" * 512))
+    v.mount, v.umount, v.VfsFat = mount, umount, VfsFat
+    sys.modules["vfs"] = v
+
+    real_listdir = os.listdir
+    fos = types.ModuleType("os")
+    fos.listdir = lambda p="/": [k[1:] for k in v.mounts] if p == "/" else real_listdir(p)
+    sys.modules["os_fake"] = fos
+
+    a = types.ModuleType("app")
+
+    class App:
+        def __init__(self):
+            pass
+
+        def minimise(self):
+            pass
+    a.App = App
+    sys.modules["app"] = a
+
+    def mod(name, **kw):
+        x = types.ModuleType(name)
+        x.__dict__.update(kw)
+        sys.modules[name] = x
+
+    class Cfg:
+        def __init__(self, port):
+            self.port = port
+            self.pin = [Pin(g) for g in (39, 40, 41, 42)]
+            self.ls_pin = [EPin("%d_LS_%s" % (port, c)) for c in "ABCDE"]
+
+    class Ev:
+        def __init__(self, *a):
+            self.a = a
+    events = []
+    mod("system")
+    mod("system.hexpansion")
+    mod("system.hexpansion.config", HexpansionConfig=Cfg)
+    mod("system.eventbus", eventbus=types.SimpleNamespace(emit=events.append))
+    mod("system.hexpansion.events", HexpansionAppLauncherAddEvent=Ev)
+    mod("system.launcher")
+    mod("system.launcher.app", AppDirAddedNotificationEvent=Ev, AppDirRemovedNotificationEvent=Ev)
+    mod("system.scheduler", scheduler=types.SimpleNamespace(apps=[]))
+    mod("system.scheduler.events", RequestForegroundPushEvent=Ev)
+
+    class Menu:
+        def __init__(self, app, items, select_handler=None, back_handler=None):
+            self.menu_items = items
+    mod("app_components", Menu=Menu, Notification=lambda m: m, clear_background=lambda c: None)
+
+    async def sleep_ms(ms):
+        await asyncio.sleep(0)
+    mod("async_helpers", sleep_ms=sleep_ms)
+    return v
+
+
+VFS = install_fakes()
+src = open(SRC).read().replace("import os\n", "import os_fake as os\n")
+ns = {"__name__": "dualsd"}
+exec(compile(src, SRC, "exec"), ns)
+DualSDApp = ns["DualSDApp"]
+Card = ns["Card"]
+
+
+def fresh(c1=None, c2=None, fast=True, auto=True):
+    BUS.reset()
+    VFS.mounts.clear()
+    sys.modules["settings"].store = {"dualsd_fast": fast, "dualsd_auto": auto}
+    BUS.slots[1], BUS.slots[2] = c1, c2
+    a = DualSDApp(sys.modules["system.hexpansion.config"].HexpansionConfig(1))
+    return a
+
+
+def tick(a):
+    now = [None, a.inserted(1), a.inserted(2)]
+    if now != a.seen:
+        a.cards_changed(now)
+
+
+def rw(dev, blk, payload):
+    dev.writeblocks(blk, bytearray(payload * 512))
+
+
+def rd(dev, blk):
+    b = bytearray(512)
+    dev.readblocks(blk, b)
+    return bytes(b)
+
+
+GB = 2 * 1024 * 1024  # blocks per GB
+results = []
+
+
+def check(name, cond):
+    results.append((name, bool(cond)))
+    print(("PASS " if cond else "FAIL ") + name)
+
+
+# 1: one card, fast mode -> SD 1-bit, SPI2 free
+a = fresh(HWCard(16 * GB))
+tick(a)
+check("one card mounts at /sdcard_1 in SD 1-bit", a.mounts == {1: "/sdcard_1"} and a.mode == "SD 1-bit")
+check("SPI2 left free in SD mode", BUS.spi_owner is None)
+
+# 2: two cards -> SPI, interleaved reads and writes stay correct
+a = fresh(HWCard(8 * GB), HWCard(32 * GB))
+tick(a)
+check("two cards mount /sdcard_1 + /sdcard_2 in SPI", a.mounts == {1: "/sdcard_1", 2: "/sdcard_2"} and a.mode == "SPI")
+d1, d2 = VFS.mounts["/sdcard_1"], VFS.mounts["/sdcard_2"]
+ok = True
+for i in range(50):
+    rw(d1, 100 + i, b"A")
+    rw(d2, 100 + i, b"B")
+    ok &= rd(d1, 100 + i) == b"A" * 512 and rd(d2, 100 + i) == b"B" * 512
+check("interleaved write/read on both cards correct", ok and not BUS.errors)
+check("card 1 data only on card 1", BUS.slots[1].data[120] == b"A" * 512 and BUS.slots[2].data[120] == b"B" * 512)
+
+# 3: the smaller card is set up first so the bigger one is the driver's last card
+a = fresh(HWCard(32 * GB), HWCard(8 * GB))
+tick(a)
+rd(VFS.mounts["/sdcard_1"], 30 * GB)
+check("high block on the bigger card 1 readable", not BUS.errors)
+
+# 4: card pulled out mid-write: other card goes on working
+a = fresh(HWCard(8 * GB), HWCard(16 * GB))
+tick(a)
+rw(VFS.mounts["/sdcard_2"], 5, b"C")
+BUS.slots[2] = None
+tick(a)
+check("pulled card unmounted, card 1 still mounted", a.mounts == {1: "/sdcard_1"})
+r = rd(VFS.mounts["/sdcard_1"], 7)
+check("card 1 readable after card 2 pulled while busy", r == bytes(512) and not BUS.errors)
+
+# 5: card added while one is in SD mode -> both to SPI
+a = fresh(HWCard(16 * GB))
+tick(a)
+BUS.slots[2] = HWCard(8 * GB)
+tick(a)
+check("second card in: both mounted in SPI", a.mode == "SPI" and set(a.mounts) == {1, 2} and not BUS.errors)
+
+# 6: after SPI, card 1 alone stays SPI until re-inserted
+BUS.slots[2] = None
+tick(a)
+a.select_handler("Card 1: Remove", 0)
+a.select_handler("Card 1: Mount", 0)
+check("card that was in SPI stays in SPI", a.mode == "SPI" and a.mounts == {1: "/sdcard_1"})
+c = BUS.slots[1]
+BUS.slots[1] = None
+tick(a)
+c.mode = None  # taken out = power off
+BUS.slots[1] = c
+tick(a)
+check("re-inserted card goes back to SD 1-bit", a.mode == "SD 1-bit" and 1 in a.mounts)
+
+# 7: Remove both -> SPI2 freed
+a = fresh(HWCard(8 * GB), HWCard(8 * GB))
+tick(a)
+a.select_handler("", 0)
+check("removing one keeps the other", a.mounts == {2: "/sdcard_2"} and BUS.spi_owner is not None)
+a.select_handler("", 1)
+check("removing both frees SPI2", not a.mounts and BUS.spi_owner is None)
+
+# 8: format needs two presses, and only touches its own card
+a = fresh(HWCard(8 * GB), HWCard(8 * GB))
+tick(a)
+a.select_handler("Format card 2", 3)
+check("first Format press only arms", 0 not in BUS.slots[2].data or BUS.slots[2].data[0] != b"\x55" * 512)
+a.select_handler("Format card 2", 3)
+check("second press formats card 2 only", BUS.slots[2].data.get(0) == b"\x55" * 512 and BUS.slots[1].data.get(0) != b"\x55" * 512)
+check("card 2 mounted again after format", 2 in a.mounts and not BUS.errors)
+
+# 9: SPI bus busy (HDMI mirror) gives a message, no crash
+a = fresh(HWCard(8 * GB), HWCard(8 * GB))
+BUS.spi_owner = object()
+tick(a)
+check("busy SPI2 -> message, nothing mounted", not a.mounts and a.msg and "Mount failed" in a.msg)
+
+# 10: auto mount off -> nothing mounted until asked
+a = fresh(HWCard(8 * GB), auto=False)
+tick(a)
+check("auto mount off: not mounted", not a.mounts)
+a.select_handler("", 0)
+check("Mount from the menu works", a.mounts == {1: "/sdcard_1"})
+
+# 11: old 2 GB card with a big card: big one only
+a = fresh(HWCard(GB), HWCard(16 * GB))
+tick(a)
+check("2 GB + 16 GB: only the big one mounted, message", a.mounts == {2: "/sdcard_2"} and "old 2 GB" in (a.msg or ""))
+
+# 12: labels
+a = fresh(HWCard(8 * GB))
+tick(a)
+check("labels", a.labels()[:3] == ["Card 1: Remove", "Card 2: empty", "Format card 1"])
+
+bad = [n for n, ok in results if not ok]
+print("%d/%d passed" % (len(results) - len(bad), len(results)))
+sys.exit(1 if bad else 0)
