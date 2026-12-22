@@ -29,6 +29,8 @@ class Bus:
         self.errors = []
         self.spi_owner = None
         self.mmc_slots = set()
+        self.mmc_host = False  # one SD/MMC host for both slots: any deinit stops it
+        sys.modules.pop("_sdmmc", None)
         self.drop_ls5 = 0
 
     def cs_low(self):
@@ -112,13 +114,16 @@ class SDCard:
             BUS.spi_owner = self
             cs.init(Pin.OUT, value=1)  # the IDF driver claims its CS pin
         else:
-            assert slot not in BUS.mmc_slots
+            BUS.mmc_host = True
             BUS.mmc_slots.add(slot)
         self.card = None  # in SD mode: the one card; in SPI: the last card set up
         self.ok = True
 
     def _target(self, init=False):
         if self.slot != 3:
+            if not BUS.mmc_host:
+                BUS.errors.append("SD/MMC host was stopped")
+                raise OSError(116)
             cards = [c for c in BUS.slots.values() if c]
             assert len(cards) == 1, "SD mode with two cards"
             return cards[0]
@@ -182,6 +187,7 @@ class SDCard:
             BUS.spi_owner = None
         else:
             BUS.mmc_slots.discard(self.slot)
+            BUS.mmc_host = False
 
 
 def install_fakes():
@@ -409,7 +415,28 @@ BUS.slots[1].mode = "SPI"
 tick(a)
 check("card stuck in SPI after a reset: mounted in SPI", a.mode == "SPI" and a.mounts == {1: "/sdcard_1"} and not BUS.mmc_slots)
 
-# 13: LS5 write lost: read back and retried, no wrong data
+# 13: another SD hexpansion already has SD/MMC slot 1 -> we take slot 0; our Remove
+# doesn't stop the host under it; with both slots taken we use SPI
+a = fresh(HWCard(8 * GB))
+other = object()
+reg = ns["sdmmc"]()
+reg["used"][1] = other
+BUS.mmc_host = True
+tick(a)
+check("other board on slot 1: we take slot 0", a.mode == "SD 1-bit" and a.sd_slot == 0 and reg["used"].get(0) is a)
+a.select_handler("", 0)
+check("our Remove keeps the host up for the other board", BUS.mmc_host and 0 not in reg["used"] and reg["used"].get(1) is other)
+del reg["used"][1]
+a.select_handler("", 0)
+a.select_handler("", 0)
+check("last user gone -> host closed", not BUS.mmc_host and not reg["keep"] and not reg["used"])
+a = fresh(HWCard(8 * GB))
+reg = ns["sdmmc"]()
+reg["used"][0] = reg["used"][1] = object()
+tick(a)
+check("both SD/MMC slots taken -> SPI", a.mode == "SPI" and 1 in a.mounts)
+
+# 14: LS5 write lost: read back and retried, no wrong data
 a = fresh(HWCard(8 * GB), HWCard(16 * GB))
 tick(a)
 d1, d2 = VFS.mounts["/sdcard_1"], VFS.mounts["/sdcard_2"]
@@ -421,7 +448,7 @@ for i in range(20):
     ok &= rd(d1, 300 + i) == bytes(512) and rd(d2, 300 + i) == b"D" * 512
 check("lost LS5 writes retried, data right", ok and not BUS.errors and a.retries > 0 and 300 not in BUS.slots[1].data)
 
-# 14: labels
+# 15: labels
 a = fresh(HWCard(8 * GB))
 tick(a)
 check("labels", a.labels()[:3] == ["Card 1: Remove", "Card 2: empty", "Format card 1"])

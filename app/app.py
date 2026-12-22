@@ -31,6 +31,17 @@ SDSC_BLOCKS = 4194304  # 2 GB: old byte-addressed cards are this size or smaller
 SCRATCH = bytearray(512)
 
 
+def sdmmc():
+    # Shared with the SD hexpansion driver: SD/MMC slots in use, and card objects kept
+    # open. Closing (or garbage-collecting) any SD/MMC SDCard stops the whole host,
+    # cutting off the other slot, so the host is only closed when the last user goes.
+    import sys
+    r = sys.modules.get("_sdmmc")
+    if r is None:
+        r = sys.modules["_sdmmc"] = {"used": {}, "keep": []}
+    return r
+
+
 class Card:
     # block device for one slot; switches the shared bus to this card on each use
     def __init__(self, drv, n, blocks):
@@ -170,19 +181,22 @@ class DualSDApp(app.App):
             raise OSError("no card")
         if len(here) == 1 and self.opts[2] and not self.spi[here[0]]:
             n = here[0]
-            c.pin[0].init(Pin.IN, Pin.PULL_UP)
-            c.ls_pin[4].value(1)
-            self.sd_slot = self.free_slot()
-            self.sd = SDCard(slot=self.sd_slot, width=1, sck=c.pin[2], cmd=c.pin[1],
-                             data=(c.pin[3],), freq=SD_FREQ)
-            try:
-                self.sd.info()  # a card still in SPI mode (badge reset, no power cut) fails here
-                self.cards[n] = self.sd
-                self.mode = "SD 1-bit"
-            except Exception:
-                self.sd.deinit()
-                self.sd = self.sd_slot = None
-                self.spi[n] = True
+            used = sdmmc()["used"]
+            slot = 0 if 1 in used else 1
+            if slot not in used:  # both slots taken: use SPI
+                c.pin[0].init(Pin.IN, Pin.PULL_UP)
+                c.ls_pin[4].value(1)
+                self.sd = SDCard(slot=slot, width=1, sck=c.pin[2], cmd=c.pin[1],
+                                 data=(c.pin[3],), freq=SD_FREQ)
+                used[slot] = self
+                self.sd_slot = slot
+                try:
+                    self.sd.info()  # a card still in SPI mode (badge reset, no power cut) fails here
+                    self.cards[n] = self.sd
+                    self.mode = "SD 1-bit"
+                except Exception:
+                    self.drop_sd()
+                    self.spi[n] = True
         if not self.cards:
             self.start_spi(here)
         for n in keep:
@@ -213,23 +227,25 @@ class DualSDApp(app.App):
                 self.settle()
             except Exception:
                 pass
-            self.sd.deinit()
+            self.drop_sd()
         self.sd = self.cur = None
         self.dirty = False
         self.cards = {}
         self.mode = ""
         self.cs(0)
 
-    def free_slot(self):
-        # the SD/MMC host has two slots; an SD hexpansion in SD mode may have one
-        try:
-            from system.scheduler import scheduler
-            for a in scheduler.apps:
-                if a is not self and getattr(a, "sd", None) is not None and getattr(a, "sd_slot", None) == 1:
-                    return 0
-        except Exception:
-            pass
-        return 1
+    def drop_sd(self):
+        sd, slot, self.sd, self.sd_slot = self.sd, self.sd_slot, None, None
+        if slot is None:
+            sd.deinit()  # SPI: closes only this card's SPI bus
+            return
+        r = sdmmc()
+        r["used"].pop(slot, None)
+        r["keep"].append(sd)  # closing it now would stop the other slot too
+        if not r["used"]:
+            for k in r["keep"]:
+                k.deinit()
+            del r["keep"][:]
 
     # ---- mounting ----
     def mount(self, n):
