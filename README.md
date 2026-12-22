@@ -100,8 +100,15 @@ Two cards (16 GB SanDisk in slot 1 read-only, spare in slot 2), 2026-12-22:
   files byte-equal): unharmed.
 - after the LS5 read-back + switch order change: raw block test (400 mixed ops, 1-32
   blocks, card 2 writes) PASS twice, 0 LS5 retries; file test PASS 3 times.
-- the cause of the first failure is not proven; hot insert with both cards is still to be
-  tested again.
+- hot insert again (spare mounted, card 1 put in, Auto mount on, logged by
+  `tests/badge/dualsd_debug.py`): restart and mounts as designed, 0 LS5 retries; file test
+  PASS.
+- the cause of the first failure is not proven. Since then: 1 hot-insert + 3 file tests +
+  2 raw tests, all PASS.
+
+`tests/badge/dualsd_debug.py`: copy it to the badge root to log the driver's inserts,
+starts and mounts to `/dualsd_debug.log`; it also mounts card 1 read-only. Delete it from
+the badge afterwards.
 
 Badge tests: `write_test.py` (one card), `raw_test.py` (block level, card 1 read only),
 `two_card_test.py` (files; card 1 remounted read-only, `FORMAT2` formats card 2).

@@ -81,6 +81,11 @@ class DualSDApp(app.App):
                          back_handler=self.minimise)
         eventbus.emit(HexpansionAppLauncherAddEvent(c.port, "Dual SD"))
         super().__init__()
+        try:  # optional test hook on the badge's flash (tests/badge/dualsd_debug.py)
+            import dualsd_debug
+            dualsd_debug.hook(self)
+        except ImportError:
+            pass
 
     # ---- the bus ----
     def inserted(self, n):
