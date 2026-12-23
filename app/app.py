@@ -413,12 +413,17 @@ class DualSDApp(app.App):
     def draw(self, ctx):
         clear_background(ctx)
         self.menu.draw(ctx)
-        # above the menu, on the two card lines only: further down the menu is in the way
-        # (statvfs doesn't read the card, the free space count is kept in memory)
-        path = self.mounts.get(self.menu.position + 1)
+        # the details of the card the chosen line is about, in a strip over the menu lines that
+        # scroll up there (statvfs doesn't read the card: the free space count is in memory)
+        n = self.menu.position
+        path = n < 4 and self.mounts.get(n % 2 + 1)
         if path:
+            ctx.save()
+            ctx.rectangle(-120, -120, 240, 40).clip()
+            clear_background(ctx)
             ctx.font_size = 14
-            ctx.move_to(0, -90).text(self.details(path))
+            ctx.rgb(1, 1, 1).move_to(0, -92).text(self.details(path))
+            ctx.restore()
         if self.notification:
             self.notification.draw(ctx)
 

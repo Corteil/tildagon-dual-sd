@@ -559,6 +559,14 @@ class Ctx(list):
     def move_to(self, x, y):
         return self
 
+    def rgb(self, *a):
+        return self
+    rectangle = rgb
+
+    def clip(self):
+        pass
+    save = restore = clip
+
     def text(self, t):
         self.append(t)
 
@@ -582,7 +590,8 @@ fos.statvfs, a.menu.position, c = bad, 0, Ctx()
 a.draw(c)
 fos.statvfs = good
 check("card gone: no details, no crash", "".join(c) == "")
-check("card details above the menu", shown == [["15.9 GB, 15.3 free"]] + [[]] * 6)
+d = ["15.9 GB, 15.3 free"]
+check("card details for card 1's lines", shown == [d, [], d, [], [], [], []])
 
 # 16: deinit() (unplugged, or SD Card Test wants the card), then mounted again
 for cards, mode in (((HWCard(8 * GB),), "SD 1-bit"), ((HWCard(8 * GB), HWCard(16 * GB)), "SPI")):

@@ -19,7 +19,8 @@ ROOM = 5632
 # sd_slot, background_task, update, draw, readblocks, writeblocks, ioctl ...).
 NAMES = ("cards_changed", "foregrounded", "cut_power", "start_spi", "mount_all", "spi_card",
          "inserted", "settle", "drop_sd", "retries", "details", "SDSC_BLOCKS", "SCRATCH",
-         "DEFAULTS", "labels", "leave", "wake", "armed", "SD_FREQ", "APPDIR", "NAMES")
+         "DEFAULTS", "labels", "leave", "wake", "armed", "SD_FREQ", "APPDIR", "NAMES",
+         "notification", "select", "dirty", "sdmmc")
 
 
 def shorten(text):
