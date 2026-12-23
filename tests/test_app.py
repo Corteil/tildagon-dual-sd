@@ -453,6 +453,19 @@ a = fresh(HWCard(8 * GB))
 tick(a)
 check("labels", a.labels()[:3] == ["Card 1: Remove", "Card 2: empty", "Format card 1"])
 
+# 16: deinit() (unplugged, or SD Card Test wants the card), then mounted again
+for cards, mode in (((HWCard(8 * GB),), "SD 1-bit"), ((HWCard(8 * GB), HWCard(16 * GB)), "SPI")):
+    a = fresh(*cards)
+    tick(a)
+    was = list(a.mounts)
+    started = a.mode == mode and len(was) == len(cards)
+    a.deinit()
+    gone = not a.mounts and a.sd is None and not VFS.mounts and not ns["sdmmc"]()["used"]
+    a.deinit()  # twice does no harm
+    for n in was:
+        a.mount(n)
+    check("deinit lets go of the cards (%s)" % mode, started and gone and list(a.mounts) == was)
+
 bad = [n for n, ok in results if not ok]
 print("%d/%d passed" % (len(results) - len(bad), len(results)))
 sys.exit(1 if bad else 0)

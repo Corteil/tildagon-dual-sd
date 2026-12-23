@@ -234,6 +234,8 @@ class DualSDApp(app.App):
         self.mode = ""
         self.cs(0)
 
+    deinit = stop  # the badge calls it when the hexpansion is unplugged; SD Card Test too
+
     def drop_sd(self):
         sd, slot, self.sd, self.sd_slot = self.sd, self.sd_slot, None, None
         if slot is None:
