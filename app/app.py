@@ -1,7 +1,8 @@
 # Dual uSD hexpansion driver: both card slots, mounted at /sdcard_1 and /sdcard_2.
 #
 # Board (Dan Nixon's microsd-hexpansion): MOSI HS2, SCK HS3, MISO HS4, CS slot 1 HS1,
-# CS slot 2 LS5, card detect LS1 / LS4 (0 = card in). No card power switch.
+# CS slot 2 LS5, card detect LS1 / LS4 (0 = card in). No card power switch, so the
+# whole port's power is cut to get a card out of SPI mode.
 #
 # Two cards share one SPI bus (SPI2). The native SDCard driver sets its own CS pin
 # (HS1) by software for every command, so card 2 is reached by making HS1 an input
@@ -13,6 +14,7 @@ import settings
 import sys
 import time
 import vfs
+import system.hexpansion.app as manager
 from machine import Pin, SDCard
 from system.hexpansion.config import HexpansionConfig
 from system.eventbus import eventbus
@@ -82,7 +84,6 @@ class DualSDApp(app.App):
         self.mode = ""
         self.cards = {}  # slot -> Card or SDCard, while started
         self.mounts = {}  # slot -> mount path
-        self.spi = [False, False, False]  # card has been in SPI mode since it went in
         self.seen = [None, None, None]
         self.armed = 0
         self.msg = None
@@ -159,6 +160,29 @@ class DualSDApp(app.App):
         mosi.init(Pin.IN)
         sck.init(Pin.IN)
 
+    def cut_power(self):
+        # The port's detect line, low while a hexpansion is in, switches its power: drive
+        # it high for a moment. The hexpansion manager watches the same line and would
+        # restart this app, so its interrupts are off meanwhile.
+        c = self.config
+        ls = c.ls_pin[4]
+        for p in c.pin:
+            p.init(Pin.IN)
+        ls.init(ls.IN)
+        p = manager.HexpansionManagerApp.hexpansion_pins[c.port - 1]
+        p.irq(handler=None)
+        try:
+            p.init(p.OUT, value=1)
+            time.sleep_ms(200)
+        finally:
+            p.init(p.IN)
+        time.sleep_ms(200)
+        p.value()  # the expander now has "plugged in" as the last level
+        p.irq(handler=manager.Hexpansion_inserted, trigger=p.IRQ_FALLING)
+        p.irq(handler=manager.Hexpansion_removed, trigger=p.IRQ_RISING)
+        c.pin[0].init(Pin.IN, Pin.PULL_UP)
+        ls.init(ls.OUT, value=1)
+
     def spi_card(self, n):
         c = self.config
         sd = SDCard(slot=3, sck=c.pin[2], mosi=c.pin[1], miso=c.pin[3], cs=c.pin[0])
@@ -168,7 +192,6 @@ class DualSDApp(app.App):
         except Exception:
             sd.deinit()
             raise
-        self.spi[n] = True
         return sd, info[0] // info[1]
 
     def start(self):
@@ -179,24 +202,22 @@ class DualSDApp(app.App):
         here = [n for n in (1, 2) if self.inserted(n)]
         if not here:
             raise OSError("no card")
-        if len(here) == 1 and self.opts[2] and not self.spi[here[0]]:
+        if len(here) == 1 and self.opts[2]:
             n = here[0]
             used = sdmmc()["used"]
             slot = 0 if 1 in used else 1
             if slot not in used:  # both slots taken: use SPI
-                c.pin[0].init(Pin.IN, Pin.PULL_UP)
-                c.ls_pin[4].value(1)
+                self.cut_power()
                 self.sd = SDCard(slot=slot, width=1, sck=c.pin[2], cmd=c.pin[1],
                                  data=(c.pin[3],), freq=SD_FREQ)
                 used[slot] = self
                 self.sd_slot = slot
                 try:
-                    self.sd.info()  # a card still in SPI mode (badge reset, no power cut) fails here
+                    self.sd.info()
                     self.cards[n] = self.sd
                     self.mode = "SD 1-bit"
                 except Exception:
                     self.drop_sd()
-                    self.spi[n] = True
         if not self.cards:
             self.start_spi(here)
         for n in keep:
@@ -309,7 +330,6 @@ class DualSDApp(app.App):
         added = False
         for n in (1, 2):
             if self.seen[n] and not now[n]:  # taken out: forget it, don't wait on it
-                self.spi[n] = False
                 if self.cards.pop(n, None) is not None and (self.cur == n or self.mode != "SPI"):
                     self.cur, self.dirty = None, False
                 self.umount(n)

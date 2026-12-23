@@ -27,9 +27,9 @@ class _Vfs:
 
 def state(a):
     c = a.config
-    return "mode=%s mounts=%s cards=%s cur=%s dirty=%s retries=%s spi=%s ls5=%s hs1=%s" % (
+    return "mode=%s mounts=%s cards=%s cur=%s dirty=%s retries=%s ls5=%s hs1=%s" % (
         a.mode, a.mounts, {n: getattr(d, "blocks", "sd") for n, d in a.cards.items()},
-        a.cur, a.dirty, a.retries, a.spi, c.ls_pin[4].value(), c.pin[0].value())
+        a.cur, a.dirty, a.retries, c.ls_pin[4].value(), c.pin[0].value())
 
 
 def hook(a):

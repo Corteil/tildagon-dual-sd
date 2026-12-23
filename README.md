@@ -33,12 +33,11 @@ It works like Nathan's SD hexpansion driver: same menu style, settings and app f
 
 ## Things to know
 
-- The board has no power switch for the cards. Once a card has been in SPI mode, it stays in
-  SPI mode until it is taken out. So after using two cards, the remaining card goes back to
-  fast mode only after you take it out and put it back. A card that stops answering also has
-  to be taken out and put back.
-- A badge reset doesn't cut the cards' power either. If fast mode can't start a card
-  because it is still in SPI mode, the driver uses SPI for it instead.
+- The board has no power switch for the cards, and a card that has been in SPI mode stays in it
+  until its power goes. So before starting fast mode, the driver cuts the whole port's power for
+  0.2 seconds with the badge's own switch. After using two cards, or after turning fast mode on,
+  choose Remove and then Mount: no need to take the card out. If a card still won't start in
+  fast mode, the driver uses SPI.
 - When the second card goes in, the driver restarts the bus in SPI mode. Cards that were
   mounted stay mounted.
 - An old SD card (2 GB or smaller, "SDSC") addresses blocks differently from SDHC/SDXC

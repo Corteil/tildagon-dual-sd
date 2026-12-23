@@ -5,12 +5,14 @@ The fake bus copies what was seen on the real board (2026-11-30):
 - a command to the other card while one is still busy after a write hangs it;
 - both CS lines low at once (outside the CMD0 wake) is an error;
 - the driver bound-checks block numbers against the last card it set up;
-- a card that has been in SPI mode can't go to SD mode until it is taken out.
+- a card that has been in SPI mode can't go to SD mode until its power goes (taken out, or
+  the port's power cut).
 Run: python3 tests/test_app.py
 """
 import asyncio
 import os
 import sys
+import time
 import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,6 +34,7 @@ class Bus:
         self.mmc_host = False  # one SD/MMC host for both slots: any deinit stops it
         sys.modules.pop("_sdmmc", None)
         self.drop_ls5 = 0
+        self.cuts = 0
 
     def cs_low(self):
         # which cards are selected while the driver drives HS1 low for a command
@@ -53,6 +56,7 @@ class HWCard:
         self.mode = None  # None (fresh), "SD" or "SPI"
         self.busy = False
         self.hung = False
+        self.no_sd = False  # never starts in SD mode
 
 
 class Pin:
@@ -85,8 +89,10 @@ class EPin:
     def __init__(self, name):
         self.name, self.mode, self.val = name, "in", 1
 
-    def init(self, mode):
+    def init(self, mode, value=None):
         self.mode = mode
+        if value is not None:
+            self.value(value)
 
     def value(self, v=None):
         if v is None:
@@ -103,6 +109,31 @@ class EPin:
                 BUS.drop_ls5 -= 1
                 return
             BUS.cs2 = v
+
+
+class DetectPin:  # a port's detect line: driven high, it cuts the port's power
+    IN, OUT, IRQ_RISING, IRQ_FALLING = "in", "out", 1, 2
+
+    def __init__(self):
+        self.irqs = {1: "removed", 2: "inserted"}
+
+    def irq(self, handler=None, trigger=3):
+        for t in (1, 2):
+            if trigger & t:
+                self.irqs[t] = handler
+
+    def init(self, mode, value=None):
+        if mode == "out":
+            assert value == 1 and BUS.spi_owner is None
+            if any(self.irqs.values()):
+                BUS.errors.append("the hexpansion manager saw the power cut")
+            BUS.cuts += 1
+            for card in BUS.slots.values():
+                if card:
+                    card.mode, card.hung = None, False
+
+    def value(self):
+        return 0
 
 
 class SDCard:
@@ -152,7 +183,7 @@ class SDCard:
                 pass
             card.mode = "SPI"
         else:
-            if card.mode == "SPI":
+            if card.mode == "SPI" or card.no_sd:
                 raise OSError(116, "card stuck in SPI mode")
             card.mode = "SD"
         self.card = card
@@ -258,6 +289,11 @@ def install_fakes():
     mod("system")
     mod("system.hexpansion")
     mod("system.hexpansion.config", HexpansionConfig=Cfg)
+    mod("system.hexpansion.app", Hexpansion_inserted="inserted", Hexpansion_removed="removed",
+        HexpansionManagerApp=types.SimpleNamespace(hexpansion_pins=[DetectPin() for _ in range(6)]))
+    sys.modules["system"].hexpansion = sys.modules["system.hexpansion"]
+    sys.modules["system.hexpansion"].app = sys.modules["system.hexpansion.app"]
+    time.sleep_ms = lambda ms: None
     mod("system.eventbus", eventbus=types.SimpleNamespace(emit=events.append))
     mod("system.hexpansion.events", HexpansionAppLauncherAddEvent=Ev)
     mod("system.launcher")
@@ -360,12 +396,12 @@ BUS.slots[2] = HWCard(8 * GB)
 tick(a)
 check("second card in: both mounted in SPI", a.mode == "SPI" and set(a.mounts) == {1, 2} and not BUS.errors)
 
-# 6: after SPI, card 1 alone stays SPI until re-inserted
+# 6: after two cards in SPI, Remove + Mount puts card 1 alone back in fast mode
 BUS.slots[2] = None
 tick(a)
 a.select_handler("Card 1: Remove", 0)
 a.select_handler("Card 1: Mount", 0)
-check("card that was in SPI stays in SPI", a.mode == "SPI" and a.mounts == {1: "/sdcard_1"})
+check("after two cards, Remove + Mount: fast mode", a.mode == "SD 1-bit" and a.mounts == {1: "/sdcard_1"})
 c = BUS.slots[1]
 BUS.slots[1] = None
 tick(a)
@@ -409,11 +445,16 @@ a = fresh(HWCard(GB), HWCard(16 * GB))
 tick(a)
 check("2 GB + 16 GB: only the big one mounted, message", a.mounts == {2: "/sdcard_2"} and "old 2 GB" in (a.msg or ""))
 
-# 12: badge reset with a card still in SPI mode: fast mode falls back to SPI
+# 12: badge reset with a card still in SPI mode: the power cut gets it out; a card that
+# won't start in SD mode at all falls back to SPI
 a = fresh(HWCard(8 * GB))
 BUS.slots[1].mode = "SPI"
 tick(a)
-check("card stuck in SPI after a reset: mounted in SPI", a.mode == "SPI" and a.mounts == {1: "/sdcard_1"} and not BUS.mmc_slots)
+check("card left in SPI by a reset: fast mode", a.mode == "SD 1-bit" and a.mounts == {1: "/sdcard_1"})
+a = fresh(HWCard(8 * GB))
+BUS.slots[1].no_sd = True
+tick(a)
+check("card that can't do SD mode: mounted in SPI", a.mode == "SPI" and a.mounts == {1: "/sdcard_1"} and not BUS.mmc_slots)
 
 # 13: another SD hexpansion already has SD/MMC slot 1 -> we take slot 0; our Remove
 # doesn't stop the host under it; with both slots taken we use SPI
@@ -452,6 +493,19 @@ check("lost LS5 writes retried, data right", ok and not BUS.errors and a.retries
 a = fresh(HWCard(8 * GB))
 tick(a)
 check("labels", a.labels()[:3] == ["Card 1: Remove", "Card 2: empty", "Format card 1"])
+
+# 17: Fast mode turned on after SPI: Remove + Mount is enough, no need to take the card out
+a = fresh(HWCard(8 * GB), fast=False)
+tick(a)
+was = a.mode
+a.remove(1)
+a.opts[2] = True
+a.mount(1)
+pins = sys.modules["system.hexpansion.app"].HexpansionManagerApp.hexpansion_pins
+check("SPI to fast mode with Remove + Mount", was == "SPI" and a.mode == "SD 1-bit"
+      and BUS.cuts == 1 and not BUS.errors and BUS.cs2 == 1)
+check("plug and unplug still noticed after a power cut",
+      all(p.irqs == {1: "removed", 2: "inserted"} for p in pins))
 
 # 16: deinit() (unplugged, or SD Card Test wants the card), then mounted again
 for cards, mode in (((HWCard(8 * GB),), "SD 1-bit"), ((HWCard(8 * GB), HWCard(16 * GB)), "SPI")):
