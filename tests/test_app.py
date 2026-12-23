@@ -548,12 +548,6 @@ a.select_handler("", 6)
 a.select_handler("", 6)
 check("Mode with two cards: both stay mounted, in SPI", a.mode == "SPI" and set(a.mounts) == {1, 2} and not BUS.errors)
 
-# 20: the card's size and free space in the mount message
-a = fresh(HWCard(8 * GB))
-a.select_handler("Card 1: Mount", 0)
-check("mount message with size and free space",
-      a.notification == "/sdcard_1 mounted (SD 1-bit) 15.9 GB, 15.3 free")
-
 # 21: size and free space above the menu, for the card on the chosen line
 class Ctx(list):
     def move_to(self, x, y):
@@ -571,14 +565,18 @@ class Ctx(list):
         self.append(t)
 
 
-a = fresh(HWCard(8 * GB))
-a.select_handler("Card 1: Mount", 0)
-a.notification = None
-shown = []
-for a.menu.position in range(7):
-    c = Ctx()
+def top(a, pos):
+    a.notification, a.menu.position, c = None, pos, Ctx()
     a.draw(c)
-    shown.append(list(c))
+    return sorted(c)
+
+
+a = fresh(HWCard(8 * GB), HWCard(16 * GB))
+tick(a)
+one, two = "1: 15.9 GB, 15.3 free", "2: 15.9 GB, 15.3 free"
+check("both cards' details on every line", all(top(a, p) == [one, two] for p in range(7)))
+a.remove(1)
+check("no details for a card that isn't mounted", top(a, 0) == [two])
 fos, good = sys.modules["os_fake"], sys.modules["os_fake"].statvfs
 
 
@@ -586,12 +584,9 @@ def bad(p):
     raise OSError(5)
 
 
-fos.statvfs, a.menu.position, c = bad, 0, Ctx()
-a.draw(c)
+fos.statvfs = bad
+check("card gone: no details, no crash", top(a, 1) == [])
 fos.statvfs = good
-check("card gone: no details, no crash", "".join(c) == "")
-d = ["15.9 GB, 15.3 free"]
-check("card details for card 1's lines", shown == [d, [], d, [], [], [], []])
 
 # 16: deinit() (unplugged, or SD Card Test wants the card), then mounted again
 for cards, mode in (((HWCard(8 * GB),), "SD 1-bit"), ((HWCard(8 * GB), HWCard(16 * GB)), "SPI")):

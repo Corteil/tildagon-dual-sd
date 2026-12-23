@@ -12,20 +12,21 @@ import re
 import subprocess
 import sys
 import tempfile
+from string import ascii_letters as LETTERS
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-ROOM = 5632
+ROOM = 5560  # 11 blocks of 512 B, less the 72 B of links LittleFS keeps in them
 # Not here: names the badge or other apps use (mount, mounts, stop, deinit, refresh, sd,
 # sd_slot, background_task, update, draw, readblocks, writeblocks, ioctl ...).
 NAMES = ("cards_changed", "foregrounded", "cut_power", "start_spi", "mount_all", "spi_card",
-         "inserted", "settle", "drop_sd", "retries", "details", "SDSC_BLOCKS", "SCRATCH",
+         "inserted", "settle", "drop_sd", "retries", "SDSC_BLOCKS", "SCRATCH",
          "DEFAULTS", "labels", "leave", "wake", "armed", "SD_FREQ", "APPDIR", "NAMES",
-         "notification", "select", "dirty", "sdmmc")
+         "notification", "select", "dirty", "sdmmc", "opts", "seen", "msg", "det", "KEYS")
 
 
 def shorten(text):
     for i, name in enumerate(NAMES):
-        text = re.sub(r"\b%s\b" % name, "q" + chr(97 + i), text)
+        text = re.sub(r"\b%s\b" % name, "q" + LETTERS[i], text)
     return text
 
 
@@ -36,7 +37,7 @@ def read(name):
 
 def main():
     src = read("app/app.py")
-    if re.search(r"\bq[a-z]\b", src):
+    if re.search(r"\bq[a-zA-Z]\b", src):
         sys.exit("app.py already uses a name like qa: the short names would clash")
     for name in NAMES:
         if not re.search(r"\b%s\b" % name, src):

@@ -26,8 +26,21 @@ echo "backup of $D ($FILES) in $BK"
 # free space if the old files go (LittleFS blocks of 512 B, keep 2 spare)
 mp exec "
 import os
-st = os.statvfs('$D'); used = sum((os.stat('$D/' + f)[6] + 511) // 512 for f in os.listdir('$D'))
-room = (st[3] + used - 2) * st[0]
+def cap(n):  # bytes a file of n blocks holds: block i starts with links to earlier blocks
+    c = 0
+    for i in range(n):
+        c += 512
+        while i:
+            c -= 4
+            if i & 1: break
+            i >>= 1
+    return c
+def blocks(size):
+    n = 1
+    while cap(n) < size: n += 1
+    return n
+st = os.statvfs('$D'); used = sum(blocks(os.stat('$D/' + f)[6]) for f in os.listdir('$D'))
+room = cap(st[3] + used - 2)
 print('room', room, 'need', $SIZE)
 if room < $SIZE: raise SystemExit('not enough room on the EEPROM')
 "

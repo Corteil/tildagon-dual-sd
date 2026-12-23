@@ -25,7 +25,7 @@ It works like Nathan's SD hexpansion driver: same menu style, settings and app f
 | Item | What it does |
 |------|--------------|
 | Card 1: Mount / Remove | Mounts the card, or unmounts it so it is safe to take out. When no card is mounted, the SPI bus is released. "empty" means there is no card in the slot. |
-| Card 2: Mount / Remove | The same for slot 2. With one of a mounted card's lines chosen, its size and free space are shown at the top; the message after mounting has them too, with the mode in use. |
+| Card 2: Mount / Remove | The same for slot 2. The top of the screen shows the size and free space of each mounted card, one line each. The message after mounting shows the mode in use. |
 | Format card 1 / 2 | Erases the card and formats it as FAT. Select it twice: the first press only warns you. |
 | Auto mount | On (default): cards are mounted at start-up and when put in. Saved as `dualsd_auto`. |
 | Quiet start | On: the app doesn't pop up at start-up. It stays in the launcher as "Dual SD". Saved as `dualsd_quiet`. |
@@ -75,7 +75,7 @@ other card is being set up.
 ## Install
 
 The EEPROM is a 24C64 (8 KB). Its file area holds about 6 KB, so the app goes on as
-`app.mpy` (about 5.4 KB; at most 5632 bytes fit). `tools/build.py` compiles it, with the driver's
+`app.mpy` (about 5.4 KB; at most 5560 bytes fit). `tools/build.py` compiles it, with the driver's
 private names shortened; `tools/build.py --test` runs the tests on that form.
 
 ```

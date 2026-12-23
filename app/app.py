@@ -184,7 +184,7 @@ class DualSDApp(app.App):
         self.cs(n)  # after SDCard(): it takes HS1 as its CS pin
         try:
             info = sd.info()
-        except Exception:
+        except:  # noqa: E722 (raised again)
             sd.deinit()
             raise
         return sd, info[0] // info[1]
@@ -231,7 +231,7 @@ class DualSDApp(app.App):
             here.remove(small)
         big = max(here, key=size.get)  # the driver checks blocks against its last card
         self.sd = self.spi_card(big)[0]
-        self.cur, self.mode, self.sd_slot = big, "SPI", None
+        self.cur, self.mode = big, "SPI"  # sd_slot is None since stop()
         for n in here:
             self.cards[n] = Card(self, n, size[n])
 
@@ -244,7 +244,7 @@ class DualSDApp(app.App):
             except Exception:
                 pass
             self.drop_sd()
-        self.sd = self.cur = None
+        self.cur = None
         self.dirty = False
         self.cards = {}
         self.mode = ""
@@ -361,13 +361,6 @@ class DualSDApp(app.App):
     def refresh(self):
         self.menu.menu_items[:] = self.labels()
 
-    def details(self, path):
-        try:
-            s = os.statvfs(path)
-        except OSError:
-            return ""  # e.g. pulled out while mounted
-        return "%.1f GB, %.1f free" % (s[1] * s[2] / 1e9, s[1] * s[3] / 1e9)
-
     def leave(self):
         self.armed = 0  # Format needs both presses again
         self.minimise()
@@ -382,8 +375,7 @@ class DualSDApp(app.App):
                     item = "Card %d removed: safe to take out" % n
                 elif self.inserted(n):
                     self.mount(n)
-                    item = "%s mounted (%s) %s" % (self.mounts[n], self.mode,
-                                                      self.details(self.mounts[n]))
+                    item = "%s mounted (%s)" % (self.mounts[n], self.mode)
                 else:
                     item = "No card in slot %d" % n
             elif idx < 4:
@@ -413,16 +405,21 @@ class DualSDApp(app.App):
     def draw(self, ctx):
         clear_background(ctx)
         self.menu.draw(ctx)
-        # the details of the card the chosen line is about, in a strip over the menu lines that
-        # scroll up there (statvfs doesn't read the card: the free space count is in memory)
-        n = self.menu.position
-        path = n < 4 and self.mounts.get(n % 2 + 1)
-        if path:
+        # each mounted card's size and free space, in a strip over the menu lines that scroll
+        # up there (statvfs doesn't read the card: the free space count is in memory)
+        if self.mounts:
             ctx.save()
-            ctx.rectangle(-120, -120, 240, 40).clip()
+            ctx.rectangle(-120, -120, 240, 44).clip()
             clear_background(ctx)
-            ctx.font_size = 14
-            ctx.rgb(1, 1, 1).move_to(0, -92).text(self.details(path))
+            ctx.font_size = 12
+            ctx.rgb(1, 1, 1)
+            for n, path in self.mounts.items():
+                try:
+                    s = os.statvfs(path)
+                except OSError:
+                    continue  # e.g. pulled out while mounted
+                ctx.move_to(0, 14 * n - 112).text("%d: %.1f GB, %.1f free" % (
+                    n, s[1] * s[2] / 1e9, s[1] * s[3] / 1e9))
             ctx.restore()
         if self.notification:
             self.notification.draw(ctx)
