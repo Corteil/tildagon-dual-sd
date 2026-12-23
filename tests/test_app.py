@@ -303,7 +303,7 @@ def install_fakes():
 
     class Menu:
         def __init__(self, app, items, select_handler=None, back_handler=None):
-            self.menu_items = items
+            self.menu_items, self.back_handler = items, back_handler
     mod("app_components", Menu=Menu, Notification=lambda m: m, clear_background=lambda c: None)
 
     async def sleep_ms(ms):
@@ -506,6 +506,23 @@ check("SPI to fast mode with Remove + Mount", was == "SPI" and a.mode == "SD 1-b
       and BUS.cuts == 1 and not BUS.errors and BUS.cs2 == 1)
 check("plug and unplug still noticed after a power cut",
       all(p.irqs == {1: "removed", 2: "inserted"} for p in pins))
+
+# 18: Format needs two presses in a row; leaving the app or another choice cancels the first
+a = fresh(HWCard(8 * GB))
+tick(a)
+rw(VFS.mounts["/sdcard_1"], 0, b"D")
+kept = lambda: BUS.slots[1].data[0] == b"D" * 512
+steps = []
+for between in (a.menu.back_handler, lambda: a.select_handler("", 4)):
+    a.select_handler("Format card 1", 2)
+    between()
+    a.select_handler("Format card 1", 2)
+    steps.append(kept() and "ERASE" in a.notification)
+    between()
+a.select_handler("Format card 1", 2)
+a.select_handler("Format card 1", 2)
+check("Format: first press cancelled by leaving or another choice", all(steps))
+check("Format: two presses in a row erase", not kept() and a.notification == "Card 1 formatted")
 
 # 16: deinit() (unplugged, or SD Card Test wants the card), then mounted again
 for cards, mode in (((HWCard(8 * GB),), "SD 1-bit"), ((HWCard(8 * GB), HWCard(16 * GB)), "SPI")):

@@ -90,7 +90,7 @@ class DualSDApp(app.App):
         self.notification = None
         self.foregrounded = False
         self.menu = Menu(self, self.labels(), select_handler=self.select_handler,
-                         back_handler=self.minimise)
+                         back_handler=self.leave)
         eventbus.emit(HexpansionAppLauncherAddEvent(c.port, "Dual SD"))
         super().__init__()
         try:  # optional test hook on the badge's flash (tests/badge/dualsd_debug.py)
@@ -364,6 +364,10 @@ class DualSDApp(app.App):
 
     def refresh(self):
         self.menu.menu_items[:] = self.labels()
+
+    def leave(self):
+        self.armed = 0  # Format needs both presses again
+        self.minimise()
 
     def select_handler(self, item, idx):
         armed, self.armed = self.armed, 0
