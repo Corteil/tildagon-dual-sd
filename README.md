@@ -25,7 +25,7 @@ It works like Nathan's SD hexpansion driver: same menu style, settings and app f
 | Item | What it does |
 |------|--------------|
 | Card 1: Mount / Remove | Mounts the card, or unmounts it so it is safe to take out. When no card is mounted, the SPI bus is released. "empty" means there is no card in the slot. |
-| Card 2: Mount / Remove | The same for slot 2. The message after mounting shows the mode in use, the card's size and its free space. |
+| Card 2: Mount / Remove | The same for slot 2. With a mounted card's line chosen, its size and free space are shown above the menu; the message after mounting has them too, with the mode in use. |
 | Format card 1 / 2 | Erases the card and formats it as FAT. Select it twice: the first press only warns you. |
 | Auto mount | On (default): cards are mounted at start-up and when put in. Saved as `dualsd_auto`. |
 | Quiet start | On: the app doesn't pop up at start-up. It stays in the launcher as "Dual SD". Saved as `dualsd_quiet`. |

@@ -304,7 +304,10 @@ def install_fakes():
 
     class Menu:
         def __init__(self, app, items, select_handler=None, back_handler=None):
-            self.menu_items, self.back_handler = items, back_handler
+            self.menu_items, self.back_handler, self.position = items, back_handler, 0
+
+        def draw(self, ctx):
+            pass
     mod("app_components", Menu=Menu, Notification=lambda m: m, clear_background=lambda c: None)
 
     async def sleep_ms(ms):
@@ -550,6 +553,36 @@ a = fresh(HWCard(8 * GB))
 a.select_handler("Card 1: Mount", 0)
 check("mount message with size and free space",
       a.notification == "/sdcard_1 mounted (SD 1-bit) 15.9 GB, 15.3 free")
+
+# 21: size and free space above the menu, for the card on the chosen line
+class Ctx(list):
+    def move_to(self, x, y):
+        return self
+
+    def text(self, t):
+        self.append(t)
+
+
+a = fresh(HWCard(8 * GB))
+a.select_handler("Card 1: Mount", 0)
+a.notification = None
+shown = []
+for a.menu.position in range(7):
+    c = Ctx()
+    a.draw(c)
+    shown.append(list(c))
+fos, good = sys.modules["os_fake"], sys.modules["os_fake"].statvfs
+
+
+def bad(p):
+    raise OSError(5)
+
+
+fos.statvfs, a.menu.position, c = bad, 0, Ctx()
+a.draw(c)
+fos.statvfs = good
+check("card gone: no details, no crash", "".join(c) == "")
+check("card details above the menu", shown == [["15.9 GB, 15.3 free"]] + [[]] * 6)
 
 # 16: deinit() (unplugged, or SD Card Test wants the card), then mounted again
 for cards, mode in (((HWCard(8 * GB),), "SD 1-bit"), ((HWCard(8 * GB), HWCard(16 * GB)), "SPI")):

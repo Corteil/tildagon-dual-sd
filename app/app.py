@@ -362,7 +362,10 @@ class DualSDApp(app.App):
         self.menu.menu_items[:] = self.labels()
 
     def details(self, path):
-        s = os.statvfs(path)
+        try:
+            s = os.statvfs(path)
+        except OSError:
+            return ""  # e.g. pulled out while mounted
         return "%.1f GB, %.1f free" % (s[1] * s[2] / 1e9, s[1] * s[3] / 1e9)
 
     def leave(self):
@@ -410,6 +413,12 @@ class DualSDApp(app.App):
     def draw(self, ctx):
         clear_background(ctx)
         self.menu.draw(ctx)
+        # above the menu, on the two card lines only: further down the menu is in the way
+        # (statvfs doesn't read the card, the free space count is kept in memory)
+        path = self.mounts.get(self.menu.position + 1)
+        if path:
+            ctx.font_size = 14
+            ctx.move_to(0, -90).text(self.details(path))
         if self.notification:
             self.notification.draw(ctx)
 
