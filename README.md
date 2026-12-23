@@ -14,7 +14,7 @@ It works like Nathan's SD hexpansion driver: same menu style, settings and app f
   when you take it out.
 - **Apps on the card**: Tildagon apps in a `sdcard_apps` folder show up in the launcher, the
   same as with Nathan's driver.
-- **Fast mode**: when only one slot has a card, that card runs in SD 1-bit mode at 40 MHz,
+- **SD 1-bit mode**: when only one slot has a card, that card runs in SD 1-bit mode at 40 MHz,
   about twice as fast as SPI for reads (measured with tildagon-sd-max). This also leaves the
   SPI2 bus free for the HDMI mirror or a camera hexpansion.
 - **Two cards**: both share the SPI bus, and the driver switches between them for each read
@@ -29,15 +29,15 @@ It works like Nathan's SD hexpansion driver: same menu style, settings and app f
 | Format card 1 / 2 | Erases the card and formats it as FAT. Select it twice: the first press only warns you. |
 | Auto mount | On (default): cards are mounted at start-up and when put in. Saved as `dualsd_auto`. |
 | Quiet start | On: the app doesn't pop up at start-up. It stays in the launcher as "Dual SD". Saved as `dualsd_quiet`. |
-| Fast mode | On (default): a card on its own uses SD 1-bit. Saved as `dualsd_fast`. |
+| Mode | SD 1-bit (default) or SPI, for a card on its own. A mounted card changes over straight away. Two cards always use SPI, whatever this says. Saved as `dualsd_fast`. |
 
 ## Things to know
 
 - The board has no power switch for the cards, and a card that has been in SPI mode stays in it
-  until its power goes. So before starting fast mode, the driver cuts the whole port's power for
-  0.2 seconds with the badge's own switch. After using two cards, or after turning fast mode on,
+  until its power goes. So before starting SD 1-bit mode, the driver cuts the whole port's power for
+  0.2 seconds with the badge's own switch. After using two cards,
   choose Remove and then Mount: no need to take the card out. If a card still won't start in
-  fast mode, the driver uses SPI.
+  SD 1-bit mode, the driver uses SPI.
 - When the second card goes in, the driver restarts the bus in SPI mode. Cards that were
   mounted stay mounted.
 - An old SD card (2 GB or smaller, "SDSC") addresses blocks differently from SDHC/SDXC
@@ -48,7 +48,7 @@ It works like Nathan's SD hexpansion driver: same menu style, settings and app f
   this firmware, so a released one is kept open until the last board lets go. Tested
   2026-12-22: slots 0 and 1, interleaved reads and writes, Remove + Mount on each board
   while the other is read: PASS.
-- SPI mode needs SPI2. While the HDMI mirror is attached, only fast mode (one card) works.
+- SPI mode needs SPI2. While the HDMI mirror is attached, only SD 1-bit mode (one card) works.
 - Apps on the second card are in a folder that is also called `sdcard_apps`. The first card's
   folder comes first on the import path, so apps on the second card may not start from the
   launcher. Files work normally. Nathan's driver has the same limit.
@@ -95,7 +95,7 @@ The test runs the app on the host against fake badge modules and a fake two-card
 copies the traps above. `tests/badge/write_test.py` runs on the badge (`badge dev run`):
 it writes, reads back and removes files in `_dualsd_test` on the first mounted card.
 
-Badge results (dev badge, port 1, 256 MB card in slot 2, 2026-12-22): fast mode and SPI
+Badge results (dev badge, port 1, 256 MB card in slot 2, 2026-12-22): SD 1-bit and SPI
 both PASS, 5 files 100 B to 300 KB checked by sha256, also after Remove + Mount. 300 KB
 write/read: SD 1-bit 0.98 s / 1.14 s, SPI 1.28 s / 1.55 s.
 

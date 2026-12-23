@@ -524,6 +524,26 @@ a.select_handler("Format card 1", 2)
 check("Format: first press cancelled by leaving or another choice", all(steps))
 check("Format: two presses in a row erase", not kept() and a.notification == "Card 1 formatted")
 
+# 19: the Mode line: shown as on the SD Hexpansion, a mounted card changes over at once
+a = fresh(HWCard(8 * GB))
+tick(a)
+seen = [(a.menu.menu_items[6], a.mode, list(a.mounts))]
+for _ in range(2):
+    a.select_handler(a.menu.menu_items[6], 6)
+    seen.append((a.menu.menu_items[6], a.mode, list(a.mounts)))
+    ok = a.notification == a.menu.menu_items[6]
+check("Mode line switches a mounted card", ok and not BUS.errors and seen == [
+    ("Mode: SD 1-bit", "SD 1-bit", [1]), ("Mode: SPI", "SPI", [1]), ("Mode: SD 1-bit", "SD 1-bit", [1])])
+a.remove(1)
+a.select_handler("", 6)
+check("Mode with no card mounted: saved, nothing started", a.sd is None and a.menu.menu_items[6] == "Mode: SPI"
+      and sys.modules["settings"].store["dualsd_fast"] is False)
+a = fresh(HWCard(8 * GB), HWCard(16 * GB))
+tick(a)
+a.select_handler("", 6)
+a.select_handler("", 6)
+check("Mode with two cards: both stay mounted, in SPI", a.mode == "SPI" and set(a.mounts) == {1, 2} and not BUS.errors)
+
 # 16: deinit() (unplugged, or SD Card Test wants the card), then mounted again
 for cards, mode in (((HWCard(8 * GB),), "SD 1-bit"), ((HWCard(8 * GB), HWCard(16 * GB)), "SPI")):
     a = fresh(*cards)

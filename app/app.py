@@ -7,7 +7,7 @@
 # Two cards share one SPI bus (SPI2). The native SDCard driver sets its own CS pin
 # (HS1) by software for every command, so card 2 is reached by making HS1 an input
 # (the pull-up keeps card 1 off) and pulling LS5 low. A single card can instead use
-# "Fast mode": SD 1-bit at 40 MHz on the SD/MMC host, which leaves SPI2 free.
+# SD 1-bit mode at 40 MHz on the SD/MMC host, which leaves SPI2 free.
 import app
 import os
 import settings
@@ -26,7 +26,7 @@ from async_helpers import sleep_ms
 
 APPDIR = "/sdcard_apps"
 KEYS = ("dualsd_auto", "dualsd_quiet", "dualsd_fast")
-NAMES = ("Auto mount: ", "Quiet start: ", "Fast mode: ")
+NAMES = ("Auto mount: ", "Quiet start: ")
 DEFAULTS = (True, False, True)
 SD_FREQ = 40_000_000
 SDSC_BLOCKS = 4194304  # 2 GB: old byte-addressed cards are this size or smaller
@@ -360,6 +360,7 @@ class DualSDApp(app.App):
                 out.append("Card %d: empty" % n)
         out += ["Format card 1", "Format card 2"]
         out += [name + ("On" if v else "Off") for name, v in zip(NAMES, self.opts)]
+        out.append("Mode: SD 1-bit" if self.opts[2] else "Mode: SPI")
         return out
 
     def refresh(self):
@@ -398,8 +399,8 @@ class DualSDApp(app.App):
                 settings.set(KEYS[k], self.opts[k])
                 settings.save()
                 item = self.labels()[idx]
-                if k == 2:
-                    item += " (from next mount)"
+                if k == 2 and self.mounts:
+                    self.start()  # mounted cards change over now
         except Exception as e:
             item = "%s failed: %s" % (item, e)
         self.refresh()
