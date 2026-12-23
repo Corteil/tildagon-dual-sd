@@ -117,3 +117,9 @@ of the driver to make room (last there in commit 869d4de).
 
 Badge tests: `write_test.py` (one card), `raw_test.py` (block level, card 1 read only),
 `two_card_test.py` (files; card 1 remounted read-only, `FORMAT2` formats card 2).
+
+## Licence and changes
+
+This app/driver is an alternative to, and based on, the original firmware in [Nathan Dumont's SD Hexpansion](https://github.com/hairymnstr/sdhexpansion). It is licensed under the CERN Open Hardware Licence Version 2 - Permissive (see [LICENSE.txt](LICENSE.txt)).
+
+Modified by Brian Corteil, December 2026: adapted for the dual microSD hexpansion, with both card slots, card detect and SD 1-bit mode.

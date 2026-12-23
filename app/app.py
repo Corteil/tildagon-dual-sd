@@ -1,3 +1,7 @@
+# Modified version of Nathan Dumont's SD Hexpansion app (https://github.com/hairymnstr/sdhexpansion),
+# licensed under CERN-OHL-P v2 (see LICENSE.txt).
+# Modified by Brian Corteil, December 2026: adapted for the dual microSD hexpansion, with both card slots, card detect and SD 1-bit mode.
+#
 # Dual uSD hexpansion driver: both card slots, mounted at /sdcard_1 and /sdcard_2.
 #
 # Board (Dan Nixon's microsd-hexpansion): MOSI HS2, SCK HS3, MISO HS4, CS slot 1 HS1,
