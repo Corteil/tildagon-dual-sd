@@ -258,6 +258,7 @@ def install_fakes():
     real_listdir = os.listdir
     fos = types.ModuleType("os")
     fos.listdir = lambda p="/": [k[1:] for k in v.mounts] if p == "/" else real_listdir(p)
+    fos.statvfs = lambda p: (32768, 32768, 485000, 467000)
     sys.modules["os_fake"] = fos
 
     a = types.ModuleType("app")
@@ -543,6 +544,12 @@ tick(a)
 a.select_handler("", 6)
 a.select_handler("", 6)
 check("Mode with two cards: both stay mounted, in SPI", a.mode == "SPI" and set(a.mounts) == {1, 2} and not BUS.errors)
+
+# 20: the card's size and free space in the mount message
+a = fresh(HWCard(8 * GB))
+a.select_handler("Card 1: Mount", 0)
+check("mount message with size and free space",
+      a.notification == "/sdcard_1 mounted (SD 1-bit) 15.9 GB, 15.3 free")
 
 # 16: deinit() (unplugged, or SD Card Test wants the card), then mounted again
 for cards, mode in (((HWCard(8 * GB),), "SD 1-bit"), ((HWCard(8 * GB), HWCard(16 * GB)), "SPI")):

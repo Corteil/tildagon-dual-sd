@@ -25,7 +25,7 @@ It works like Nathan's SD hexpansion driver: same menu style, settings and app f
 | Item | What it does |
 |------|--------------|
 | Card 1: Mount / Remove | Mounts the card, or unmounts it so it is safe to take out. When no card is mounted, the SPI bus is released. "empty" means there is no card in the slot. |
-| Card 2: Mount / Remove | The same for slot 2. |
+| Card 2: Mount / Remove | The same for slot 2. The message after mounting shows the mode in use, the card's size and its free space. |
 | Format card 1 / 2 | Erases the card and formats it as FAT. Select it twice: the first press only warns you. |
 | Auto mount | On (default): cards are mounted at start-up and when put in. Saved as `dualsd_auto`. |
 | Quiet start | On: the app doesn't pop up at start-up. It stays in the launcher as "Dual SD". Saved as `dualsd_quiet`. |
@@ -75,7 +75,8 @@ other card is being set up.
 ## Install
 
 The EEPROM is a 24C64 (8 KB). Its file area holds about 6 KB, so the app goes on as
-`app.mpy` (about 5.2 KB).
+`app.mpy` (about 5.4 KB; at most 5632 bytes fit). `tools/build.py` compiles it, with the driver's
+private names shortened; `tools/build.py --test` runs the tests on that form.
 
 ```
 tools/install.sh 1          # hexpansion in port 1; needs mpremote and mpy-cross
@@ -111,9 +112,8 @@ Two cards (16 GB SanDisk in slot 1 read-only, spare in slot 2), 2026-12-22:
 - the cause of the first failure is not proven. Since then: 1 hot-insert + 3 file tests +
   2 raw tests, all PASS.
 
-`tests/badge/dualsd_debug.py`: copy it to the badge root to log the driver's inserts,
-starts and mounts to `/dualsd_debug.log`; it also mounts card 1 read-only. Delete it from
-the badge afterwards.
+`tests/badge/dualsd_debug.py` was a logger for those tests. It needs a hook that was taken out
+of the driver to make room (last there in commit 869d4de).
 
 Badge tests: `write_test.py` (one card), `raw_test.py` (block level, card 1 read only),
 `two_card_test.py` (files; card 1 remounted read-only, `FORMAT2` formats card 2).

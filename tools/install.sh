@@ -1,7 +1,7 @@
 #!/bin/bash
 # Put the Dual SD driver on the hexpansion's EEPROM (the hexpansion must be in PORT).
 #   tools/install.sh [PORT] [DEVICE]      default port 1, /dev/ttyACM0
-# Built with -O3 (no line numbers): with them it doesn't fit.
+# Built with tools/build.py.
 # Keeps the EEPROM header (vendor id, serial). Backs up what is there first, swaps
 # app.py for app.mpy, checks the copy by sha256, and puts the backup back on failure.
 set -euo pipefail
@@ -14,7 +14,7 @@ D=/hexpansion_$PORT
 BK=$HERE/backups/eeprom-port$PORT-$(date +%Y%m%d-%H%M%S)
 mp() { mpremote connect "$DEV" resume "$@"; }
 
-"$MPYCROSS" -O3 "$HERE/app/app.py" -o "$MPY"
+MPYCROSS=$MPYCROSS "$HERE/tools/build.py"
 WANT=$(sha256sum "$MPY" | cut -d' ' -f1)
 SIZE=$(stat -c %s "$MPY")
 

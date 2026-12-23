@@ -1,3 +1,4 @@
+# NOT USED BY THE CURRENT DRIVER: its hook was removed after commit 869d4de to make room.
 # Test hook for the Dual SD driver: copy to the badge root as /dualsd_debug.py.
 # Logs inserts, starts and mounts to /dualsd_debug.log, and mounts card 1 READ-ONLY.
 # Delete /dualsd_debug.py from the badge to switch it off.

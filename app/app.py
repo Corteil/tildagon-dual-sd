@@ -93,11 +93,6 @@ class DualSDApp(app.App):
                          back_handler=self.leave)
         eventbus.emit(HexpansionAppLauncherAddEvent(c.port, "Dual SD"))
         super().__init__()
-        try:  # optional test hook on the badge's flash (tests/badge/dualsd_debug.py)
-            import dualsd_debug
-            dualsd_debug.hook(self)
-        except ImportError:
-            pass
 
     # ---- the bus ----
     def inserted(self, n):
@@ -366,6 +361,10 @@ class DualSDApp(app.App):
     def refresh(self):
         self.menu.menu_items[:] = self.labels()
 
+    def details(self, path):
+        s = os.statvfs(path)
+        return "%.1f GB, %.1f free" % (s[1] * s[2] / 1e9, s[1] * s[3] / 1e9)
+
     def leave(self):
         self.armed = 0  # Format needs both presses again
         self.minimise()
@@ -380,7 +379,8 @@ class DualSDApp(app.App):
                     item = "Card %d removed: safe to take out" % n
                 elif self.inserted(n):
                     self.mount(n)
-                    item = "%s mounted (%s)" % (self.mounts[n], self.mode)
+                    item = "%s mounted (%s) %s" % (self.mounts[n], self.mode,
+                                                      self.details(self.mounts[n]))
                 else:
                     item = "No card in slot %d" % n
             elif idx < 4:
