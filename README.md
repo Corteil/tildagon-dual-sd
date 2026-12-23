@@ -120,6 +120,6 @@ Badge tests: `write_test.py` (one card), `raw_test.py` (block level, card 1 read
 
 ## Licence and changes
 
-This app/driver is an alternative to, and based on, the original firmware in [Nathan Dumont's SD Hexpansion](https://github.com/hairymnstr/sdhexpansion). It is licensed under the CERN Open Hardware Licence Version 2 - Permissive (see [LICENSE.txt](LICENSE.txt)).
+This is an alternative app/driver for [Dan Nixon's Dual SD Hexpansion](https://github.com/DanNixon/microsd-hexpansion). Dan designed the board and wrote its original firmware. The app is modelled on [Nathan Dumont's SD Hexpansion](https://github.com/hairymnstr/sdhexpansion) app. It is licensed under the CERN Open Hardware Licence Version 2 - Permissive (see [LICENSE.txt](LICENSE.txt)).
 
 Modified by Brian Corteil, December 2026: adapted for the dual microSD hexpansion, with both card slots, card detect and SD 1-bit mode.

@@ -1,4 +1,6 @@
-# Modified version of Nathan Dumont's SD Hexpansion app (https://github.com/hairymnstr/sdhexpansion),
+# For Dan Nixon's Dual SD Hexpansion (https://github.com/DanNixon/microsd-hexpansion); Dan designed
+# the board and wrote its original firmware.
+# Modelled on Nathan Dumont's SD Hexpansion app (https://github.com/hairymnstr/sdhexpansion),
 # licensed under CERN-OHL-P v2 (see LICENSE.txt).
 # Modified by Brian Corteil, December 2026: adapted for the dual microSD hexpansion, with both card slots, card detect and SD 1-bit mode.
 #
