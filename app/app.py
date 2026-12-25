@@ -28,7 +28,7 @@ from system.hexpansion.events import HexpansionAppLauncherAddEvent
 from system.launcher.app import AppDirAddedNotificationEvent, AppDirRemovedNotificationEvent
 from system.scheduler.events import RequestForegroundPushEvent
 from app_components import Menu, Notification, clear_background
-from async_helpers import sleep_ms
+from asyncio import sleep_ms
 
 APPDIR = "/sdcard_apps"
 KEYS = ("dualsd_auto", "dualsd_quiet", "dualsd_fast")
